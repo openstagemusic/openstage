@@ -318,3 +318,34 @@ hanno una scheda, si crea solo se suonano in una data reale.
 - Inviti in blocco: un invito per locale, con il nome dentro.
 - Serate senza data verificabile.
 - Invitare Edonè a spazio chiuso: si rimanda a primavera.
+
+## Dicembre 2026 — ricarica dell'agenda (10 dicembre)
+
+Il sito era rimasto con **una sola serata futura** (Guccini al Druso, 13/12).
+Il 10 dicembre sono state caricate **19 serate** tra Druso, Daste e NXT, tutte
+con locandina presa dal locale o dalla biglietteria ufficiale e con prezzo,
+orario e link biglietti verificati sulla fonte.
+
+| Fonte | Cosa è stato preso |
+| --- | --- |
+| `drusobg.com/schedule` | calendario completo, orari, locandine ad alta risoluzione |
+| `mailticket.it/location/…/druso` | date, prezzi, link di prevendita |
+| `dastebergamo.com/eventi` + pagine evento | orari, prezzi, link DICE/CiaoTickets |
+| `nxtbergamo.it/tutti-gli-eventi` | date, orari, ingresso, locandine |
+| `dice.fm/promoters/daste` | prezzo prevendita di Techno Toast e Capodanno |
+
+Copertine caricate su Storage in `event-covers/curated/<slug>.jpg`, ridotte a
+1600 px di larghezza. **Anche Guccini ora ha la locandina**: era l'unica serata
+rimasta senza copertina.
+
+Serate caricate: Tonino Carotone (11/12), Be Stupid (12/12), TRL2000 (11/12),
+Avanzi di Balera (12/12), Mai dire 90 al NXT (12/12), Techno Toast (13/12),
+Billy Cobham (17/12), BardoMagno (18/12), Indie Power (19/12), Natale al Druso
+Jam Session (25/12, gratis), Natale in Balera (26/12, gratis), 3SOME di
+Capodanno (31/12), So Pure (2/1), Anarchy in BG (8/1), Bepi & The Prismas (9/1),
+The Sticky Fingers (17/1), Mellow Mood (22/1), Tricarico (24/1), Rino's (31/1).
+
+Escluse di proposito: il saggio della BMusic School (20/12, non è musica dal
+vivo), la Sagra della Polenta del NXT (cibo), Simonetta Musitano (stand-up) e
+le serate NXT senza orario dichiarato (The Hazzard, Tango, Born to Be 80s,
+La Stupidera): senza un orario certo non si pubblica.
