@@ -73,10 +73,13 @@ export async function generateMetadata(): Promise<Metadata> {
     // È un token pubblico, non un segreto: serve a dimostrare che il sito è nostro.
     verification: { google: "p166zz-d9oObqNNAAskWLi0M8JlOocjCKh2V4AMdVBk" },
     icons: {
-      // Nei tab piccoli vale lo slash; il monogramma O/S resta per installazione e iOS.
+      // Lo slash deve restare leggibile a 16 px: l'ICO contiene 16, 32 e 48.
+      // L'SVG serve ai browser moderni, il PNG a chi chiede un raster grande
+      // (Google Search Console mostra l'icona della proprietà da qui).
       icon: [
         { url: "/brand/openstage-favicon.svg", type: "image/svg+xml" },
-        { url: "/favicon.ico", sizes: "any" },
+        { url: "/favicon.ico", type: "image/x-icon" },
+        { url: "/icon.png", sizes: "512x512", type: "image/png" },
       ],
       apple: [{ url: "/apple-icon.png", sizes: "180x180" }],
     },
