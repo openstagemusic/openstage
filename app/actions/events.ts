@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 
 import { canManageEvents } from "@/lib/auth/roles";
 import { getArtistByProfileId, getVenueByProfileId } from "@/lib/directory/queries";
@@ -84,6 +84,10 @@ export async function setEventStatusAction(input: {
   }
 
   revalidatePath("/dashboard");
+  // Le letture pubbliche (Home, mappa, schede) stanno in cache con tag
+  // `events`: senza questo, una serata appena salvata comparirebbe fino a un
+  // minuto dopo.
+  revalidateTag("events");
 
   return result(error);
 }
@@ -114,6 +118,10 @@ export async function deleteEventAction(input: { eventId: string }): Promise<Eve
     .eq("id", input.eventId);
 
   revalidatePath("/dashboard");
+  // Le letture pubbliche (Home, mappa, schede) stanno in cache con tag
+  // `events`: senza questo, una serata appena salvata comparirebbe fino a un
+  // minuto dopo.
+  revalidateTag("events");
   revalidatePath("/");
 
   return result(error);
@@ -336,6 +344,10 @@ export async function saveEventAction(input: {
     if (input.lineupArtistIds !== undefined || input.lineupArtistNames !== undefined) revalidatePath("/", "layout");
 
     revalidatePath("/dashboard");
+  // Le letture pubbliche (Home, mappa, schede) stanno in cache con tag
+  // `events`: senza questo, una serata appena salvata comparirebbe fino a un
+  // minuto dopo.
+  revalidateTag("events");
 
     return {
       ok: true,
@@ -424,6 +436,10 @@ export async function saveEventAction(input: {
   if (input.lineupArtistIds !== undefined || input.lineupArtistNames !== undefined) revalidatePath("/", "layout");
 
   revalidatePath("/dashboard");
+  // Le letture pubbliche (Home, mappa, schede) stanno in cache con tag
+  // `events`: senza questo, una serata appena salvata comparirebbe fino a un
+  // minuto dopo.
+  revalidateTag("events");
 
   return {
     ok: true,
@@ -491,6 +507,10 @@ export async function mergeEventsAction(input: {
 
   revalidatePath("/admin");
   revalidatePath("/dashboard");
+  // Le letture pubbliche (Home, mappa, schede) stanno in cache con tag
+  // `events`: senza questo, una serata appena salvata comparirebbe fino a un
+  // minuto dopo.
+  revalidateTag("events");
 
   return { ok: true, error: null };
 }
@@ -508,6 +528,10 @@ export async function unmergeEventAction(input: { eventId: string }): Promise<Ev
 
   revalidatePath("/admin");
   revalidatePath("/dashboard");
+  // Le letture pubbliche (Home, mappa, schede) stanno in cache con tag
+  // `events`: senza questo, una serata appena salvata comparirebbe fino a un
+  // minuto dopo.
+  revalidateTag("events");
 
   return { ok: true, error: null };
 }

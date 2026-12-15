@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 
 import { isCurrentUserAdmin } from "@/lib/claims/queries";
 import { createClient } from "@/lib/supabase/server";
@@ -71,6 +71,7 @@ export async function reportEventAction(input: {
   }
 
   revalidatePath("/admin/eventi");
+  revalidateTag("events");
 
   return { ok: true };
 }
@@ -120,6 +121,7 @@ export async function adminSetEventStatusAction(input: {
   }
 
   revalidatePath("/admin/eventi");
+  revalidateTag("events");
   revalidatePath("/admin");
 
   return { ok: true };
@@ -148,6 +150,7 @@ export async function adminDeleteEventAction(input: {
   }
 
   revalidatePath("/admin/eventi");
+  revalidateTag("events");
   revalidatePath("/admin");
   revalidatePath("/dashboard");
 
@@ -174,6 +177,7 @@ export async function adminSuspendProfileAction(input: {
   }
 
   revalidatePath("/admin/eventi");
+  revalidateTag("events");
   revalidatePath("/admin");
 
   return { ok: true };
@@ -227,6 +231,7 @@ export async function adminMergeAction(input: {
   }
 
   revalidatePath("/admin/eventi");
+  revalidateTag("events");
   revalidatePath("/admin");
 
   return { ok: true };

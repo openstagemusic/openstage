@@ -1,10 +1,10 @@
-import { cache } from "react";
+import { unstable_cache } from "next/cache";
 
 import { EVENT_SELECT, toPublicEvent, type EventRow } from "@/lib/events/queries";
 import type { PublicEvent } from "@/lib/events/types";
 import { cityKey, preferredCityLabel } from "@/lib/geo/city";
 import { slugify } from "@/lib/slug";
-import { createClient } from "@/lib/supabase/server";
+import { createPublicClient } from "@/lib/supabase/public";
 
 /**
  * Le città pubbliche, lette dagli eventi reali.
@@ -81,7 +81,7 @@ function embeddedCity(value: EmbeddedCity): string | null {
  * selezione porta con sé anche le due relazioni.
  */
 async function readPublishedCityRows(): Promise<CityEventRow[]> {
-  const supabase = await createClient();
+  const supabase = createPublicClient();
   const rows: CityEventRow[] = [];
 
   for (let offset = 0; offset < CITY_ROWS_MAX; offset += CITY_ROWS_PAGE) {
@@ -113,11 +113,12 @@ async function readPublishedCityRows(): Promise<CityEventRow[]> {
  * Le città con almeno una serata pubblicata.
  *
  * `eventCount` conta solo le serate future, quindi l'indice può mostrare le
- * città "vive" e lasciare comunque raggiungibili quelle finite. `cache` evita
- * di ripetere la lettura quando la pagina e i metadati chiedono gli stessi dati
- * nella stessa richiesta.
+ * città "vive" e lasciare comunque raggiungibili quelle finite. La lettura sta
+ * in `unstable_cache`: la stessa lista serve alla Home, a `/citta`, alla pagina
+ * città e alla sitemap, e non ha senso rifarla a ogni visita.
  */
-export const listCityDirectory = cache(async (): Promise<CitySummary[]> => {
+export const listCityDirectory = unstable_cache(
+  async (): Promise<CitySummary[]> => {
   const now = Date.now();
   const rows = await readPublishedCityRows();
   const groups = new Map<string, CityGroup>();
@@ -181,17 +182,24 @@ export const listCityDirectory = cache(async (): Promise<CitySummary[]> => {
   }
 
   return cities.sort((a, b) => a.label.localeCompare(b.label, "it"));
-});
+  },
+  ["cities:directory"],
+  { revalidate: 120, tags: ["events", "directory"] }
+);
 
 /**
  * Una città dallo slug pubblico. `null` solo se non ha mai avuto una serata
  * pubblicata: una città "finita" resta online con lo stato vuoto.
  */
-export const getCityBySlug = cache(async (slug: string): Promise<CitySummary | null> => {
-  const cities = await listCityDirectory();
-  const normalized = slug.toLowerCase();
-  return cities.find((city) => city.slug === normalized) ?? null;
-});
+export const getCityBySlug = unstable_cache(
+  async (slug: string): Promise<CitySummary | null> => {
+    const cities = await listCityDirectory();
+    const normalized = slug.toLowerCase();
+    return cities.find((city) => city.slug === normalized) ?? null;
+  },
+  ["cities:by-slug"],
+  { revalidate: 120, tags: ["events", "directory"] }
+);
 
 /**
  * Le prossime serate di una città.
@@ -206,52 +214,65 @@ export async function listUpcomingEventsForCity(
   limit = 12,
   offset = 0
 ): Promise<PublicEvent[]> {
-  const supabase = await createClient();
-  const now = new Date().toISOString();
-
-  const [byCity, withoutCity] = await Promise.all([
-    supabase
-      .from("events")
-      .select(EVENT_SELECT)
-      .eq("status", "published")
-      .gte("starts_at", now)
-      .eq("city_key", city.key)
-      .eq("country", city.country)
-      .order("starts_at", { ascending: true })
-      // Si chiede fino a `offset + limit`: la fusione con le righe senza città
-      // avviene dopo, e il taglio deve cadere sulla lista ordinata.
-      .limit(offset + limit),
-    supabase
-      .from("events")
-      .select(EVENT_SELECT)
-      .eq("status", "published")
-      .gte("starts_at", now)
-      .is("city", null)
-      .order("starts_at", { ascending: true })
-      .limit(CITY_FALLBACK_ROWS),
-  ]);
-
-  if (byCity.error) {
-    console.error("[cities] listUpcomingEventsForCity:", byCity.error.message);
-  }
-  if (withoutCity.error) {
-    console.error("[cities] listUpcomingEventsForCity fallback:", withoutCity.error.message);
-  }
-
-  const events = new Map<string, PublicEvent>();
-
-  for (const row of (byCity.data ?? []) as unknown as EventRow[]) {
-    const event = toPublicEvent(row);
-    events.set(event.id, event);
-  }
-
-  for (const row of (withoutCity.data ?? []) as unknown as EventRow[]) {
-    const event = toPublicEvent(row);
-    if (event.country !== city.country) continue;
-    if (cityKey(event.city) === city.key) events.set(event.id, event);
-  }
-
-  return [...events.values()]
-    .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime())
-    .slice(offset, offset + limit);
+  return listUpcomingEventsForCityCached(city.key, city.country, limit, offset);
 }
+
+const listUpcomingEventsForCityCached = unstable_cache(
+  async (
+    cityKeyValue: string,
+    country: string,
+    limit: number,
+    offset: number
+  ): Promise<PublicEvent[]> => {
+    const supabase = createPublicClient();
+    const now = new Date().toISOString();
+
+    const [byCity, withoutCity] = await Promise.all([
+      supabase
+        .from("events")
+        .select(EVENT_SELECT)
+        .eq("status", "published")
+        .gte("starts_at", now)
+        .eq("city_key", cityKeyValue)
+        .eq("country", country)
+        .order("starts_at", { ascending: true })
+        // Si chiede fino a `offset + limit`: la fusione con le righe senza città
+        // avviene dopo, e il taglio deve cadere sulla lista ordinata.
+        .limit(offset + limit),
+      supabase
+        .from("events")
+        .select(EVENT_SELECT)
+        .eq("status", "published")
+        .gte("starts_at", now)
+        .is("city", null)
+        .order("starts_at", { ascending: true })
+        .limit(CITY_FALLBACK_ROWS),
+    ]);
+
+    if (byCity.error) {
+      console.error("[cities] listUpcomingEventsForCity:", byCity.error.message);
+    }
+    if (withoutCity.error) {
+      console.error("[cities] listUpcomingEventsForCity fallback:", withoutCity.error.message);
+    }
+
+    const events = new Map<string, PublicEvent>();
+
+    for (const row of (byCity.data ?? []) as unknown as EventRow[]) {
+      const event = toPublicEvent(row);
+      events.set(event.id, event);
+    }
+
+    for (const row of (withoutCity.data ?? []) as unknown as EventRow[]) {
+      const event = toPublicEvent(row);
+      if (event.country !== country) continue;
+      if (cityKey(event.city) === cityKeyValue) events.set(event.id, event);
+    }
+
+    return [...events.values()]
+      .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime())
+      .slice(offset, offset + limit);
+  },
+  ["cities:upcoming"],
+  { revalidate: 60, tags: ["events"] }
+);

@@ -1,8 +1,10 @@
+import { unstable_cache } from "next/cache";
 import { cache } from "react";
 
 import { cityKey, preferredCityLabel } from "@/lib/geo/city";
 import type { SocialUrls } from "@/lib/social/links";
 import { ITEMS_PER_PAGE } from "@/lib/pagination";
+import { createPublicClient } from "@/lib/supabase/public";
 import { createClient } from "@/lib/supabase/server";
 
 /**
@@ -122,20 +124,25 @@ type VenueRow = {
  *
  * `profiles` è leggibile solo da sé stessi o dall'admin (contiene l'email), ma
  * la verifica è un fatto pubblico: arriva da una funzione dedicata che espone
- * solo gli identificativi. `cache()` la esegue una volta per richiesta.
+ * solo gli identificativi. La mettiamo in cache: è la stessa per tutti e
+ * cambia solo quando l'admin verifica un profilo.
  */
-export const verifiedProfileIds = cache(async (): Promise<Set<string>> => {
-  const supabase = await createClient();
+export const verifiedProfileIds = unstable_cache(
+  async (): Promise<Set<string>> => {
+    const supabase = createPublicClient();
 
-  const { data, error } = await supabase.rpc("verified_profile_ids");
+    const { data, error } = await supabase.rpc("verified_profile_ids");
 
-  if (error) {
-    console.error("[directory] verifiedProfileIds:", error.message);
-    return new Set();
-  }
+    if (error) {
+      console.error("[directory] verifiedProfileIds:", error.message);
+      return new Set();
+    }
 
-  return new Set((data ?? []) as string[]);
-});
+    return new Set((data ?? []) as string[]);
+  },
+  ["directory:verified-profiles"],
+  { revalidate: 300, tags: ["directory"] }
+);
 
 function toArtist(row: ArtistRow, verified: Set<string>): PublicArtist {
   return {
@@ -231,101 +238,109 @@ function cleanTerm(value: string): string {
     .trim();
 }
 
-export async function listArtists({
-  filters = {},
-  page = 1,
-  perPage = ITEMS_PER_PAGE,
-}: DirectoryOptions = {}): Promise<DirectoryResult<PublicArtist>> {
-  const supabase = await createClient();
-  const term = cleanTerm(filters.query ?? "");
-  // La città si confronta sulla chiave normalizzata: "Milano", "milano" e
-  // "Milano (MI)" sono la stessa città (migration 0024).
-  const city = filters.city ? cityKey(filters.city) : null;
+export const listArtists = unstable_cache(
+  async ({
+    filters = {},
+    page = 1,
+    perPage = ITEMS_PER_PAGE,
+  }: DirectoryOptions = {}): Promise<DirectoryResult<PublicArtist>> => {
+    const supabase = createPublicClient();
+    const term = cleanTerm(filters.query ?? "");
+    // La città si confronta sulla chiave normalizzata: "Milano", "milano" e
+    // "Milano (MI)" sono la stessa città (migration 0024).
+    const city = filters.city ? cityKey(filters.city) : null;
 
-  let countQuery = supabase.from("artists").select("id", { count: "exact", head: true });
-  if (term) countQuery = countQuery.ilike("name", `%${term}%`);
-  if (city) countQuery = countQuery.eq("city_key", city);
-  if (filters.genre) countQuery = countQuery.eq("genre", filters.genre);
+    let countQuery = supabase.from("artists").select("id", { count: "exact", head: true });
+    if (term) countQuery = countQuery.ilike("name", `%${term}%`);
+    if (city) countQuery = countQuery.eq("city_key", city);
+    if (filters.genre) countQuery = countQuery.eq("genre", filters.genre);
 
-  // Conteggio prima della pagina: un link vecchio con `page=5` non deve far
-  // fallire la query con "range not satisfiable".
-  const { count } = await countQuery;
-  const total = count ?? 0;
-  const totalPages = Math.max(1, Math.ceil(total / perPage));
-  const safePage = Math.min(Math.max(1, page), totalPages);
-  const offset = (safePage - 1) * perPage;
+    // Conteggio prima della pagina: un link vecchio con `page=5` non deve far
+    // fallire la query con "range not satisfiable".
+    const { count } = await countQuery;
+    const total = count ?? 0;
+    const totalPages = Math.max(1, Math.ceil(total / perPage));
+    const safePage = Math.min(Math.max(1, page), totalPages);
+    const offset = (safePage - 1) * perPage;
 
-  let query = supabase.from("artists").select(ARTIST_SELECT);
-  if (term) query = query.ilike("name", `%${term}%`);
-  if (city) query = query.eq("city_key", city);
-  if (filters.genre) query = query.eq("genre", filters.genre);
+    let query = supabase.from("artists").select(ARTIST_SELECT);
+    if (term) query = query.ilike("name", `%${term}%`);
+    if (city) query = query.eq("city_key", city);
+    if (filters.genre) query = query.eq("genre", filters.genre);
 
-  const { data, error } = await query
-    .order("name", { ascending: true })
-    .order("id", { ascending: true })
-    .range(offset, offset + perPage - 1);
+    const { data, error } = await query
+      .order("name", { ascending: true })
+      .order("id", { ascending: true })
+      .range(offset, offset + perPage - 1);
 
-  if (error) {
-    console.error("[directory] listArtists:", error.message);
-    return { items: [], total };
-  }
+    if (error) {
+      console.error("[directory] listArtists:", error.message);
+      return { items: [], total };
+    }
 
-  const verified = await verifiedProfileIds();
-  const rows = data as unknown as ArtistRow[];
+    const verified = await verifiedProfileIds();
+    const rows = data as unknown as ArtistRow[];
 
-  return { items: rows.map((row) => toArtist(row, verified)), total };
-}
+    return { items: rows.map((row) => toArtist(row, verified)), total };
+  },
+  ["directory:artists"],
+  { revalidate: 60, tags: ["directory"] }
+);
 
-export async function listVenues({
-  filters = {},
-  page = 1,
-  perPage = ITEMS_PER_PAGE,
-}: DirectoryOptions = {}): Promise<DirectoryResult<PublicVenue>> {
-  const supabase = await createClient();
-  const term = cleanTerm(filters.query ?? "");
-  const city = filters.city ? cityKey(filters.city) : null;
+export const listVenues = unstable_cache(
+  async ({
+    filters = {},
+    page = 1,
+    perPage = ITEMS_PER_PAGE,
+  }: DirectoryOptions = {}): Promise<DirectoryResult<PublicVenue>> => {
+    const supabase = createPublicClient();
+    const term = cleanTerm(filters.query ?? "");
+    const city = filters.city ? cityKey(filters.city) : null;
 
-  let countQuery = supabase
-    .from("venues")
-    .select("id", { count: "exact", head: true })
-    .is("closed_at", null);
-  if (term) countQuery = countQuery.ilike("name", `%${term}%`);
-  if (city) countQuery = countQuery.eq("city_key", city);
+    let countQuery = supabase
+      .from("venues")
+      .select("id", { count: "exact", head: true })
+      .is("closed_at", null);
+    if (term) countQuery = countQuery.ilike("name", `%${term}%`);
+    if (city) countQuery = countQuery.eq("city_key", city);
 
-  const { count } = await countQuery;
-  const total = count ?? 0;
-  const totalPages = Math.max(1, Math.ceil(total / perPage));
-  const safePage = Math.min(Math.max(1, page), totalPages);
-  const offset = (safePage - 1) * perPage;
+    const { count } = await countQuery;
+    const total = count ?? 0;
+    const totalPages = Math.max(1, Math.ceil(total / perPage));
+    const safePage = Math.min(Math.max(1, page), totalPages);
+    const offset = (safePage - 1) * perPage;
 
-  // Un locale chiuso non si propone più: la pagina resta raggiungibile, ma
-  // non compare tra i locali da contattare.
-  let query = supabase.from("venues").select(VENUE_SELECT).is("closed_at", null);
-  if (term) query = query.ilike("name", `%${term}%`);
-  if (city) query = query.eq("city_key", city);
+    // Un locale chiuso non si propone più: la pagina resta raggiungibile, ma
+    // non compare tra i locali da contattare.
+    let query = supabase.from("venues").select(VENUE_SELECT).is("closed_at", null);
+    if (term) query = query.ilike("name", `%${term}%`);
+    if (city) query = query.eq("city_key", city);
 
-  const { data, error } = await query
-    .order("name", { ascending: true })
-    .order("id", { ascending: true })
-    .range(offset, offset + perPage - 1);
+    const { data, error } = await query
+      .order("name", { ascending: true })
+      .order("id", { ascending: true })
+      .range(offset, offset + perPage - 1);
 
-  if (error) {
-    console.error("[directory] listVenues:", error.message);
-    return { items: [], total };
-  }
+    if (error) {
+      console.error("[directory] listVenues:", error.message);
+      return { items: [], total };
+    }
 
-  const verified = await verifiedProfileIds();
-  const rows = data as unknown as VenueRow[];
+    const verified = await verifiedProfileIds();
+    const rows = data as unknown as VenueRow[];
 
-  return { items: rows.map((row) => toVenue(row, verified)), total };
-}
+    return { items: rows.map((row) => toVenue(row, verified)), total };
+  },
+  ["directory:venues"],
+  { revalidate: 60, tags: ["directory"] }
+);
 
 /** Valori realmente presenti in tabella, per riempire i menu dei filtri. */
 async function listDistinct(
   table: "artists" | "venues",
   column: "city" | "genre"
 ): Promise<string[]> {
-  const supabase = await createClient();
+  const supabase = createPublicClient();
 
   const { data, error } = await supabase
     .from(table)
@@ -356,7 +371,7 @@ async function listDistinct(
  * per chiave normalizzata e si mostra la forma scritta più spesso.
  */
 async function listCities(table: "artists" | "venues"): Promise<string[]> {
-  const supabase = await createClient();
+  const supabase = createPublicClient();
 
   const { data, error } = await supabase
     .from(table)
@@ -387,53 +402,67 @@ async function listCities(table: "artists" | "venues"): Promise<string[]> {
     .sort((a, b) => a.localeCompare(b));
 }
 
-export function listArtistCities(): Promise<string[]> {
-  return listCities("artists");
-}
+export const listArtistCities = unstable_cache(
+  (): Promise<string[]> => listCities("artists"),
+  ["directory:artist-cities"],
+  { revalidate: 300, tags: ["directory"] }
+);
 
-export function listArtistGenres(): Promise<string[]> {
-  return listDistinct("artists", "genre");
-}
+export const listArtistGenres = unstable_cache(
+  (): Promise<string[]> => listDistinct("artists", "genre"),
+  ["directory:artist-genres"],
+  { revalidate: 300, tags: ["directory"] }
+);
 
-export function listVenueCities(): Promise<string[]> {
-  return listCities("venues");
-}
+export const listVenueCities = unstable_cache(
+  (): Promise<string[]> => listCities("venues"),
+  ["directory:venue-cities"],
+  { revalidate: 300, tags: ["directory"] }
+);
 
 /** Scheda pubblica di un artista. `null` se l'indirizzo non esiste. */
-export const getArtistBySlug = cache(async (slug: string): Promise<PublicArtist | null> => {
-  const supabase = await createClient();
+export const getArtistBySlug = unstable_cache(
+  async (slug: string): Promise<PublicArtist | null> => {
+    const supabase = createPublicClient();
 
-  const { data, error } = await supabase
-    .from("artists")
-    .select(ARTIST_SELECT)
-    .eq("slug", slug)
-    .maybeSingle();
+    const { data, error } = await supabase
+      .from("artists")
+      .select(ARTIST_SELECT)
+      .eq("slug", slug)
+      .maybeSingle();
 
-  if (error || !data) {
-    if (error) console.error("[directory] getArtistBySlug:", error.message);
-    return null;
-  }
+    if (error || !data) {
+      if (error) console.error("[directory] getArtistBySlug:", error.message);
+      return null;
+    }
 
-  return toArtist(data as unknown as ArtistRow, await verifiedProfileIds());
-});
+    return toArtist(data as unknown as ArtistRow, await verifiedProfileIds());
+  },
+  ["directory:artist"],
+  { revalidate: 60, tags: ["directory"] }
+);
 
 /** Scheda pubblica di un locale. `null` se l'indirizzo non esiste. */
-export const getVenueBySlug = cache(async (slug: string): Promise<PublicVenue | null> => {
-  const supabase = await createClient();
+export const getVenueBySlug = unstable_cache(
+  async (slug: string): Promise<PublicVenue | null> => {
+    const supabase = createPublicClient();
 
-  const { data, error } = await supabase
-    .from("venues")
-    .select(VENUE_SELECT)
-    .eq("slug", slug)
-    .maybeSingle();
+    const { data, error } = await supabase
+      .from("venues")
+      .select(VENUE_SELECT)
+      .eq("slug", slug)
+      .maybeSingle();
 
-  if (error || !data) {
-    if (error) console.error("[directory] getVenueBySlug:", error.message);
-    return null;
-  }
+    if (error || !data) {
+      if (error) console.error("[directory] getVenueBySlug:", error.message);
+      return null;
+    }
 
-  return toVenue(data as unknown as VenueRow, await verifiedProfileIds());
-});
+    return toVenue(data as unknown as VenueRow, await verifiedProfileIds());
+  },
+  ["directory:venue"],
+  { revalidate: 60, tags: ["directory"] }
+);
 
 /**
  * La propria scheda, cercata per profilo. Serve alla pagina dell'account, dove

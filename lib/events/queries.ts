@@ -1,6 +1,8 @@
+import { unstable_cache } from "next/cache";
 import { cache } from "react";
 
 import { cityKey } from "@/lib/geo/city";
+import { createPublicClient } from "@/lib/supabase/public";
 import { createClient } from "@/lib/supabase/server";
 
 import { eventIsPast } from "./format";
@@ -266,43 +268,47 @@ export type ListEventsOptions = {
  * mappa vedono così **lo stesso** insieme, e la paginazione resta corretta anche
  * con il filtro per distanza (che altrimenti andrebbe applicato dopo il taglio).
  */
-export async function listEvents({
-  filters = {},
-  page = 1,
-  perPage = 12,
-  onlyLocated = false,
-}: ListEventsOptions = {}): Promise<EventListResult> {
-  const supabase = await createClient();
-  const offset = Math.max(0, (page - 1) * perPage);
+export const listEvents = unstable_cache(
+  async ({
+    filters = {},
+    page = 1,
+    perPage = 12,
+    onlyLocated = false,
+  }: ListEventsOptions = {}): Promise<EventListResult> => {
+    const supabase = createPublicClient();
+    const offset = Math.max(0, (page - 1) * perPage);
 
-  const { data, error } = await supabase.rpc("search_events", {
-    p_query: filters.query ?? null,
-    p_from: filters.from ?? new Date().toISOString(),
-    p_to: filters.to ?? null,
-    p_genre: filters.genre ?? null,
-    p_kind: filters.kind ?? null,
-    p_free_only: filters.freeOnly ?? false,
-    p_lat: filters.center?.latitude ?? null,
-    p_lng: filters.center?.longitude ?? null,
-    p_radius_km: filters.radiusKm ?? null,
-    p_only_located: onlyLocated,
-    p_limit: perPage,
-    p_offset: offset,
-  });
+    const { data, error } = await supabase.rpc("search_events", {
+      p_query: filters.query ?? null,
+      p_from: filters.from ?? new Date().toISOString(),
+      p_to: filters.to ?? null,
+      p_genre: filters.genre ?? null,
+      p_kind: filters.kind ?? null,
+      p_free_only: filters.freeOnly ?? false,
+      p_lat: filters.center?.latitude ?? null,
+      p_lng: filters.center?.longitude ?? null,
+      p_radius_km: filters.radiusKm ?? null,
+      p_only_located: onlyLocated,
+      p_limit: perPage,
+      p_offset: offset,
+    });
 
-  if (error) {
-    console.error("[events] listEvents:", error.message);
-    return { events: [], total: 0 };
-  }
+    if (error) {
+      console.error("[events] listEvents:", error.message);
+      return { events: [], total: 0 };
+    }
 
-  const rows = (data ?? []) as unknown as Array<EventRow & { total_count: number }>;
+    const rows = (data ?? []) as unknown as Array<EventRow & { total_count: number }>;
 
-  return {
-    events: rows.map(toPublicEvent),
-    // Il totale viaggia con ogni riga (`count(*) over ()`).
-    total: rows[0]?.total_count ?? 0,
-  };
-}
+    return {
+      events: rows.map(toPublicEvent),
+      // Il totale viaggia con ogni riga (`count(*) over ()`).
+      total: rows[0]?.total_count ?? 0,
+    };
+  },
+  ["events:list"],
+  { revalidate: 60, tags: ["events"] }
+);
 
 /** Eventi da mostrare come pin sulla mappa: solo quelli con coordinate. */
 export async function listMapEvents(
@@ -324,27 +330,31 @@ export async function listMapEvents(
  * `featured_until` è una scadenza vera: un evento in vetrina smette di esserlo
  * da solo quando la data passa, senza che nessuno debba ricordarsene.
  */
-export async function listFeaturedEvents(limit = 3): Promise<PublicEvent[]> {
-  const supabase = await createClient();
-  const now = new Date().toISOString();
+export const listFeaturedEvents = unstable_cache(
+  async (limit = 3): Promise<PublicEvent[]> => {
+    const supabase = createPublicClient();
+    const now = new Date().toISOString();
 
-  const { data, error } = await supabase
-    .from("events")
-    .select(EVENT_SELECT)
-    .eq("status", "published")
-    .eq("is_featured", true)
-    .gte("starts_at", now)
-    .or(`featured_until.is.null,featured_until.gt.${now}`)
-    .order("starts_at", { ascending: true })
-    .limit(limit);
+    const { data, error } = await supabase
+      .from("events")
+      .select(EVENT_SELECT)
+      .eq("status", "published")
+      .eq("is_featured", true)
+      .gte("starts_at", now)
+      .or(`featured_until.is.null,featured_until.gt.${now}`)
+      .order("starts_at", { ascending: true })
+      .limit(limit);
 
-  if (error) {
-    console.error("[events] listFeaturedEvents:", error.message);
-    return [];
-  }
+    if (error) {
+      console.error("[events] listFeaturedEvents:", error.message);
+      return [];
+    }
 
-  return (data as unknown as EventRow[]).map(toPublicEvent);
-}
+    return (data as unknown as EventRow[]).map(toPublicEvent);
+  },
+  ["events:featured"],
+  { revalidate: 60, tags: ["events"] }
+);
 
 /** Singolo evento pubblico. `null` quando non esiste o non è visibile. */
 export const getEventById = cache(async (id: string): Promise<PublicEvent | null> => {
@@ -393,7 +403,7 @@ async function listUpcomingBy(
   id: string,
   limit: number
 ): Promise<PublicEvent[]> {
-  const supabase = await createClient();
+  const supabase = createPublicClient();
 
   const { data, error } = await supabase
     .from("events")
@@ -419,20 +429,24 @@ async function listUpcomingBy(
  * leggono entrambe e si uniscono. Se un giorno il backfill non basterà più,
  * questa funzione continua a funzionare.
  */
-export async function listLineupEventIds(artistId: string): Promise<string[]> {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("event_artists")
-    .select("event_id")
-    .eq("artist_id", artistId);
+export const listLineupEventIds = unstable_cache(
+  async (artistId: string): Promise<string[]> => {
+    const supabase = createPublicClient();
+    const { data, error } = await supabase
+      .from("event_artists")
+      .select("event_id")
+      .eq("artist_id", artistId);
 
-  if (error) {
-    console.error("[events] listLineupEventIds:", error.message);
-    return [];
-  }
+    if (error) {
+      console.error("[events] listLineupEventIds:", error.message);
+      return [];
+    }
 
-  return (data as { event_id: string }[] | null)?.map((row) => row.event_id) ?? [];
-}
+    return (data as { event_id: string }[] | null)?.map((row) => row.event_id) ?? [];
+  },
+  ["events:lineup-ids"],
+  { revalidate: 60, tags: ["events"] }
+);
 
 function artistFilter(artistId: string, ids: string[]): string {
   return ids.length > 0
@@ -440,33 +454,37 @@ function artistFilter(artistId: string, ids: string[]): string {
     : `artist_id.eq.${artistId}`;
 }
 
-export async function listUpcomingEventsByArtist(
-  artistId: string,
-  limit = 24
-): Promise<PublicEvent[]> {
-  const supabase = await createClient();
-  const ids = await listLineupEventIds(artistId);
+export const listUpcomingEventsByArtist = unstable_cache(
+  async (artistId: string, limit = 24): Promise<PublicEvent[]> => {
+    const supabase = createPublicClient();
+    const ids = await listLineupEventIds(artistId);
 
-  const { data, error } = await supabase
-    .from("events")
-    .select(EVENT_SELECT)
-    .eq("status", "published")
-    .or(artistFilter(artistId, ids))
-    .gte("starts_at", new Date().toISOString())
-    .order("starts_at", { ascending: true })
-    .limit(limit);
+    const { data, error } = await supabase
+      .from("events")
+      .select(EVENT_SELECT)
+      .eq("status", "published")
+      .or(artistFilter(artistId, ids))
+      .gte("starts_at", new Date().toISOString())
+      .order("starts_at", { ascending: true })
+      .limit(limit);
 
-  if (error) {
-    console.error("[events] listUpcomingEventsByArtist:", error.message);
-    return [];
-  }
+    if (error) {
+      console.error("[events] listUpcomingEventsByArtist:", error.message);
+      return [];
+    }
 
-  return (data as unknown as EventRow[]).map(toPublicEvent);
-}
+    return (data as unknown as EventRow[]).map(toPublicEvent);
+  },
+  ["events:upcoming-artist"],
+  { revalidate: 60, tags: ["events"] }
+);
 
-export function listUpcomingEventsByVenue(venueId: string, limit = 24): Promise<PublicEvent[]> {
-  return listUpcomingBy("venue_id", venueId, limit);
-}
+export const listUpcomingEventsByVenue = unstable_cache(
+  (venueId: string, limit = 24): Promise<PublicEvent[]> =>
+    listUpcomingBy("venue_id", venueId, limit),
+  ["events:upcoming-venue"],
+  { revalidate: 60, tags: ["events"] }
+);
 
 /**
  * Serate già andate di un artista o in un locale (schede pubbliche).
@@ -481,7 +499,7 @@ async function listPastBy(
   id: string,
   limit: number
 ): Promise<PublicEvent[]> {
-  const supabase = await createClient();
+  const supabase = createPublicClient();
   const now = new Date();
 
   const { data, error } = await supabase
@@ -506,60 +524,71 @@ async function listPastBy(
     .map(toPublicEvent);
 }
 
-export async function listPastEventsByArtist(artistId: string, limit = 6): Promise<PublicEvent[]> {
-  const supabase = await createClient();
-  const ids = await listLineupEventIds(artistId);
-  const now = new Date();
+export const listPastEventsByArtist = unstable_cache(
+  async (artistId: string, limit = 6): Promise<PublicEvent[]> => {
+    const supabase = createPublicClient();
+    const ids = await listLineupEventIds(artistId);
+    const now = new Date();
 
-  const { data, error } = await supabase
-    .from("events")
-    .select(EVENT_SELECT)
-    .eq("status", "published")
-    .or(artistFilter(artistId, ids))
-    .lt("starts_at", now.toISOString())
-    .order("starts_at", { ascending: false })
-    .limit(limit * 2);
+    const { data, error } = await supabase
+      .from("events")
+      .select(EVENT_SELECT)
+      .eq("status", "published")
+      .or(artistFilter(artistId, ids))
+      .lt("starts_at", now.toISOString())
+      .order("starts_at", { ascending: false })
+      .limit(limit * 2);
 
-  if (error) {
-    console.error("[events] listPastEventsByArtist:", error.message);
-    return [];
-  }
+    if (error) {
+      console.error("[events] listPastEventsByArtist:", error.message);
+      return [];
+    }
 
-  return (data as unknown as EventRow[])
-    .filter((row) =>
-      eventIsPast({ startsAt: row.starts_at, endsAt: row.ends_at, timezone: row.timezone }, now)
-    )
-    .slice(0, limit)
-    .map(toPublicEvent);
-}
+    return (data as unknown as EventRow[])
+      .filter((row) =>
+        eventIsPast({ startsAt: row.starts_at, endsAt: row.ends_at, timezone: row.timezone }, now)
+      )
+      .slice(0, limit)
+      .map(toPublicEvent);
+  },
+  ["events:past-artist"],
+  { revalidate: 300, tags: ["events"] }
+);
 
-export function listPastEventsByVenue(venueId: string, limit = 6): Promise<PublicEvent[]> {
-  return listPastBy("venue_id", venueId, limit);
-}
+export const listPastEventsByVenue = unstable_cache(
+  (venueId: string, limit = 6): Promise<PublicEvent[]> =>
+    listPastBy("venue_id", venueId, limit),
+  ["events:past-venue"],
+  { revalidate: 300, tags: ["events"] }
+);
 
 /** Generi realmente presenti negli eventi pubblicati (per i filtri). */
-export async function listGenres(): Promise<string[]> {
-  const supabase = await createClient();
+export const listGenres = unstable_cache(
+  async (): Promise<string[]> => {
+    const supabase = createPublicClient();
 
-  const { data, error } = await supabase
-    .from("events")
-    .select("genre")
-    .eq("status", "published")
-    .not("genre", "is", null)
-    .order("genre", { ascending: true })
-    .limit(500);
+    const { data, error } = await supabase
+      .from("events")
+      .select("genre")
+      .eq("status", "published")
+      .not("genre", "is", null)
+      .order("genre", { ascending: true })
+      .limit(500);
 
-  if (error) {
-    console.error("[events] listGenres:", error.message);
-    return [];
-  }
+    if (error) {
+      console.error("[events] listGenres:", error.message);
+      return [];
+    }
 
-  const genres = new Set<string>();
-  for (const row of data as Array<{ genre: string | null }>) {
-    if (row.genre) genres.add(row.genre);
-  }
-  return [...genres].sort((a, b) => a.localeCompare(b));
-}
+    const genres = new Set<string>();
+    for (const row of data as Array<{ genre: string | null }>) {
+      if (row.genre) genres.add(row.genre);
+    }
+    return [...genres].sort((a, b) => a.localeCompare(b));
+  },
+  ["events:genres"],
+  { revalidate: 300, tags: ["events"] }
+);
 
 export type DiscoveryCounters = {
   events: number;
@@ -569,33 +598,37 @@ export type DiscoveryCounters = {
 };
 
 /** Contatori reali mostrati nella bento grid della Home. */
-export async function getDiscoveryCounters(): Promise<DiscoveryCounters> {
-  const supabase = await createClient();
+export const getDiscoveryCounters = unstable_cache(
+  async (): Promise<DiscoveryCounters> => {
+    const supabase = createPublicClient();
 
-  const [events, artists, venues, cities] = await Promise.all([
-    supabase
-      .from("events")
-      .select("id", { count: "exact", head: true })
-      .eq("status", "published")
-      .gte("starts_at", new Date().toISOString()),
-    supabase.from("artists").select("id", { count: "exact", head: true }),
-    supabase.from("venues").select("id", { count: "exact", head: true }),
-    supabase.from("events").select("city").eq("status", "published").not("city", "is", null),
-  ]);
+    const [events, artists, venues, cities] = await Promise.all([
+      supabase
+        .from("events")
+        .select("id", { count: "exact", head: true })
+        .eq("status", "published")
+        .gte("starts_at", new Date().toISOString()),
+      supabase.from("artists").select("id", { count: "exact", head: true }),
+      supabase.from("venues").select("id", { count: "exact", head: true }),
+      supabase.from("events").select("city").eq("status", "published").not("city", "is", null),
+    ]);
 
-  const citySet = new Set<string>();
-  for (const row of (cities.data ?? []) as Array<{ city: string | null }>) {
-    const key = cityKey(row.city);
-    if (key) citySet.add(key);
-  }
+    const citySet = new Set<string>();
+    for (const row of (cities.data ?? []) as Array<{ city: string | null }>) {
+      const key = cityKey(row.city);
+      if (key) citySet.add(key);
+    }
 
-  return {
-    events: events.count ?? 0,
-    artists: artists.count ?? 0,
-    venues: venues.count ?? 0,
-    cities: citySet.size,
-  };
-}
+    return {
+      events: events.count ?? 0,
+      artists: artists.count ?? 0,
+      venues: venues.count ?? 0,
+      cities: citySet.size,
+    };
+  },
+  ["events:counters"],
+  { revalidate: 300, tags: ["events", "directory"] }
+);
 
 /**
  * Eventi salvati dal profilo collegato.
@@ -755,58 +788,77 @@ export async function listSimilarEvents(
   event: PublicEvent,
   limit = 3
 ): Promise<PublicEvent[]> {
-  const supabase = await createClient();
-  const now = new Date().toISOString();
-  const seen = new Set<string>([event.id]);
-  const out: PublicEvent[] = [];
-
-  const city = event.city ? cityKey(event.city) : null;
-
-  if (city) {
-    const { data } = await supabase
-      .from("events")
-      .select(EVENT_SELECT)
-      .eq("status", "published")
-      .gte("starts_at", now)
-      .eq("city_key", city)
-      .neq("id", event.id)
-      .order("starts_at", { ascending: true })
-      .limit(limit * 4);
-
-    for (const row of (data as unknown as EventRow[] | null) ?? []) {
-      if (seen.has(row.id)) continue;
-      seen.add(row.id);
-      out.push(toPublicEvent(row));
-    }
-  }
-
-  if (out.length < limit && event.genre) {
-    const { data } = await supabase
-      .from("events")
-      .select(EVENT_SELECT)
-      .eq("status", "published")
-      .gte("starts_at", now)
-      .eq("genre", event.genre)
-      .neq("id", event.id)
-      .order("starts_at", { ascending: true })
-      .limit(limit * 4);
-
-    for (const row of (data as unknown as EventRow[] | null) ?? []) {
-      if (seen.has(row.id)) continue;
-      seen.add(row.id);
-      out.push(toPublicEvent(row));
-    }
-  }
-
-  // Prima le stesse serate di genere, poi le altre: dentro il gruppo l'ordine
-  // resta cronologico.
-  return out
-    .sort((a, b) => {
-      const sameA = a.genre === event.genre ? 0 : 1;
-      const sameB = b.genre === event.genre ? 0 : 1;
-      if (sameA !== sameB) return sameA - sameB;
-      return new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime();
-    })
-    .slice(0, limit);
+  return listSimilarEventsCached(event.id, event.city, event.genre, limit);
 }
+
+/**
+ * Stessa ricerca, ma con argomenti semplici: è quella che si mette in cache.
+ *
+ * `genre` decide l'ordine finale ("prima le serate dello stesso genere"), per
+ * questo entra nella chiave insieme a città e identificativo.
+ */
+const listSimilarEventsCached = unstable_cache(
+  async (
+    eventId: string,
+    rawCity: string | null,
+    genre: string | null,
+    limit: number
+  ): Promise<PublicEvent[]> => {
+    const supabase = createPublicClient();
+    const now = new Date().toISOString();
+    const seen = new Set<string>([eventId]);
+    const out: PublicEvent[] = [];
+
+    const city = rawCity ? cityKey(rawCity) : null;
+
+    if (city) {
+      const { data } = await supabase
+        .from("events")
+        .select(EVENT_SELECT)
+        .eq("status", "published")
+        .gte("starts_at", now)
+        .eq("city_key", city)
+        .neq("id", eventId)
+        .order("starts_at", { ascending: true })
+        .limit(limit * 4);
+
+      for (const row of (data as unknown as EventRow[] | null) ?? []) {
+        if (seen.has(row.id)) continue;
+        seen.add(row.id);
+        out.push(toPublicEvent(row));
+      }
+    }
+
+    if (out.length < limit && genre) {
+      const { data } = await supabase
+        .from("events")
+        .select(EVENT_SELECT)
+        .eq("status", "published")
+        .gte("starts_at", now)
+        .eq("genre", genre)
+        .neq("id", eventId)
+        .order("starts_at", { ascending: true })
+        .limit(limit * 4);
+
+      for (const row of (data as unknown as EventRow[] | null) ?? []) {
+        if (seen.has(row.id)) continue;
+        seen.add(row.id);
+        out.push(toPublicEvent(row));
+      }
+    }
+
+    // Prima le stesse serate di genere, poi le altre: dentro il gruppo l'ordine
+    // resta cronologico.
+    return out
+      .sort((a, b) => {
+        const sameA = a.genre === genre ? 0 : 1;
+        const sameB = b.genre === genre ? 0 : 1;
+        if (sameA !== sameB) return sameA - sameB;
+        return new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime();
+      })
+      .slice(0, limit);
+  },
+  ["events:similar"],
+  { revalidate: 60, tags: ["events"] }
+);
 

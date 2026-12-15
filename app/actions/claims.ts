@@ -1,5 +1,7 @@
 "use server";
 
+import { revalidateTag } from "next/cache";
+
 import { createClient } from "@/lib/supabase/server";
 
 /**
@@ -17,9 +19,19 @@ export type ClaimActionResult = { ok: boolean; error?: string };
 /**
  * I messaggi delle funzioni sono già in italiano e pensati per chi legge: si
  * mostrano così come sono. Qui restano anche nei log del server.
+ *
+ * In caso di successo si buttano giù le cache pubbliche collegate: una scheda
+ * reclamata cambia il badge "non reclamato", una serata pubblicata cambia la
+ * Home. Il valore predefinito è la directory; chi tocca gli eventi lo dice.
  */
-function result(error: { message: string } | null): ClaimActionResult {
-  if (!error) return { ok: true };
+function result(
+  error: { message: string } | null,
+  tags: Array<"directory" | "events"> = ["directory"]
+): ClaimActionResult {
+  if (!error) {
+    for (const tag of tags) revalidateTag(tag);
+    return { ok: true };
+  }
 
   console.error("[claims]", error.message);
   return { ok: false, error: error.message };
@@ -130,7 +142,7 @@ export async function publishEventAction(eventId: string): Promise<ClaimActionRe
     p_event_id: eventId,
   });
 
-  return result(error);
+  return result(error, ["events", "directory"]);
 }
 
 export type AcceptInviteResult = {
@@ -155,5 +167,6 @@ export async function acceptClaimInviteAction(input: {
   }
 
   const result = data as unknown as { subjectType: "artist" | "venue"; slug: string };
+  revalidateTag("directory");
   return { ok: true, subjectType: result.subjectType, slug: result.slug };
 }

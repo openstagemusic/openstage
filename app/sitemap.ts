@@ -7,6 +7,7 @@ import { artistPath, eventPath, venuePath } from "@/lib/events/paths";
 import { listEvents } from "@/lib/events/queries";
 import { listPublishedHelpSlugs } from "@/lib/help/queries";
 import type { Locale } from "@/lib/i18n/config";
+import { getSiteFreshness, type SiteFreshness } from "@/lib/seo/freshness";
 import { getSiteUrl } from "@/lib/seo/site";
 import { listPublishedPlaylists } from "@/lib/spotify/queries";
 
@@ -61,30 +62,44 @@ function entry(path: string, lastModified?: Date): MetadataRoute.Sitemap[number]
 }
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const [artists, venues, events, cities, playlists, help] = await Promise.all([
+  const [artists, venues, events, cities, playlists, help, freshness] = await Promise.all([
     listArtists({ perPage: MAX_PER_SECTION }),
     listVenues({ perPage: MAX_PER_SECTION }),
     listEvents({ perPage: MAX_PER_SECTION }),
     listCityDirectory(),
     listPublishedPlaylists(),
     listPublishedHelpSlugs(),
+    getSiteFreshness(),
   ]);
 
   return [
     ...STATIC_PATHS.map((path) => entry(path)),
     // La pagina playlist entra solo quando c’è almeno una playlist pubblicata.
     ...(playlists.length > 0 ? [entry("/playlists")] : []),
-    ...artists.items.map((artist) => entry(artistPath(artist))),
-    ...venues.items.map((venue) => entry(venuePath(venue))),
+    ...artists.items.map((artist) => entry(artistPath(artist), modified(freshness, "artists", artist.slug))),
+    ...venues.items.map((venue) => entry(venuePath(venue), modified(freshness, "venues", venue.slug))),
     // Le città sottili restano fuori: la pagina esiste, ma non chiediamo a
     // Google di indicizzarla finché non ha abbastanza serate.
     ...cities
       .filter((city) => city.indexable)
-      .map((city) => entry(cityPath(city.label), new Date(city.nextEventAt ?? Date.now()))),
-    ...events.events.map((event) => entry(eventPath(event), new Date(event.startsAt))),
+      // `nextEventAt` è la data della serata, non quella dell'ultima modifica:
+      // il `lastmod` viene dall'`updated_at` della serata più recente in città.
+      .map((city) => entry(cityPath(city.label), modified(freshness, "cities", city.key))),
+    ...events.events.map((event) => entry(eventPath(event), modified(freshness, "events", event.slug))),
     // Le guide del centro assistenza sono contenuto pubblico: entrano nella mappa.
     ...help.map((article) =>
       entry(`/aiuto/${article.slug}`, article.updatedAt ? new Date(article.updatedAt) : undefined)
     ),
   ];
+}
+
+/** Data di modifica dalla mappa di freschezza; `undefined` se non c'è. */
+function modified(
+  freshness: SiteFreshness,
+  kind: keyof SiteFreshness,
+  key: string | null
+): Date | undefined {
+  if (!key) return undefined;
+  const iso = freshness[kind][key];
+  return iso ? new Date(iso) : undefined;
 }

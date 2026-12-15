@@ -2,10 +2,12 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { isSupabaseConfigured, SUPABASE_ANON_KEY, SUPABASE_URL } from "./env";
+import { hasSupabaseAuthCookie } from "./public";
 
 /**
  * Runs on every request:
- *  1. refreshes the Supabase auth session (cookie based);
+ *  1. refreshes the Supabase auth session (cookie based) — solo se c'è davvero
+ *     un cookie di sessione, così gli anonimi e i crawler non pagano il giro;
  *  2. forwards to the app the headers prepared by the middleware (lingua e
  *     percorso corrente), prendendoli **al momento** in cui costruisce la
  *     risposta, così i cookie aggiornati da Supabase non vengono persi.
@@ -40,7 +42,12 @@ export async function updateSession(request: NextRequest, options: MiddlewareHtt
 
   let response = build();
 
-  if (isSupabaseConfigured()) {
+  // Chi non ha un cookie di sessione è un anonimo (o un crawler): non c'è
+  // nessun token da rinnovare, e `getUser()` qui costerebbe un giro di rete su
+  // **ogni** pagina pubblica. La sessione si aggiorna appena l'utente accede.
+  const mayHaveSession = hasSupabaseAuthCookie(request.cookies.getAll());
+
+  if (isSupabaseConfigured() && mayHaveSession) {
     try {
       const supabase = createServerClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
         cookies: {
