@@ -16,10 +16,14 @@ import { createPublicClient } from "@/lib/supabase/public";
  * chiave è `cityKey`, la stessa del database, così "Milano", "milano" e
  * "Milano (MI)" restano una città sola.
  *
- * La soglia editoriale è tre serate future: sotto quella soglia la pagina resta
- * raggiungibile ma non entra nella sitemap e riceve `noindex`.
+ * La soglia editoriale è una serata futura: senza serate in programma la pagina
+ * resta raggiungibile (chi arriva da un vecchio link trova artisti, locali e lo
+ * stato vuoto) ma resta fuori dalla sitemap e riceve `noindex`. Con almeno una
+ * serata entra in indice: artisti e locali della città fanno già contenuto vero,
+ * e tenere fuori l'unica città con date in cartellone toglie visibilità a chi
+ * cerca "concerti <città>".
  */
-export const CITY_INDEX_THRESHOLD = 3;
+export const CITY_INDEX_THRESHOLD = 1;
 
 export type CitySummary = {
   /** Chiave normalizzata, uguale a `events.city_key`. */

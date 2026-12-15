@@ -44,8 +44,9 @@ export async function generateMetadata({ params, searchParams }: CityPageProps):
   return {
     title,
     description,
-    // Una città con meno di tre serate future è utile a chi ha il link, ma non
-    // abbastanza solida per un motore di ricerca: resta fuori indice.
+    // Una città senza serate future è utile a chi ha il link, ma non abbastanza
+    // solida per un motore di ricerca: resta fuori indice. Con una serata in
+    // cartellone entra, perché artisti e locali della città sono contenuto vero.
     // Le pagine 2, 3… di una città non si indicizzano: la prima basta.
     robots:
       summary.indexable && !query.page ? undefined : { index: false, follow: true },

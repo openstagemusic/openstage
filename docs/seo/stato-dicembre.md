@@ -49,16 +49,33 @@ TTFB 1,0-1,5 s, dominio giovane.
 Misure in produzione dopo il deploy: TTFB da 1,0-1,5 s a 0,45-0,95 s (primo
 colpo a freddo a parte). In locale, con la funzione già calda, 0,13-0,40 s.
 
+## La pagina Bergamo era `noindex` per una regola nostra (15 dicembre)
+
+Ispezione di `/it/citta/bergamo` in Search Console: «Esclusa in base al tag
+noindex», «Indicizzazione consentita? No». Nessun bug: la regola editoriale
+`CITY_INDEX_THRESHOLD = 3` in `lib/cities/queries.ts` vuole almeno tre serate
+future. Il 15/12 Bergamo ne aveva una (3SOME, 31/12) dopo il passaggio di
+TRL2000, Mai dire 90, Avanzi di Balera e Techno Toast, quindi `indexable` era
+falso e la pagina finiva con `noindex, follow` e fuori sitemap.
+
+La regola non reggeva più: nel database le uniche città con serate future erano
+Ranica (12) e Bergamo (1), e la scheda di Bergamo non è vuota (7 artisti e 5
+locali della città, più la serata, la mappa e gli elenchi filtrati). Abbassare
+la soglia a **una serata futura** sblocca una sola pagina, quella che deve
+intercettare «concerti bergamo»; le città senza serate future restano `noindex`
+come prima.
+
 ## Da fare a mano
 
 - **Search Console → Ispezione URL → Richiedi indicizzazione** per 8-10 URL al
-  giorno: `/it/citta/bergamo`, `/it/artisti`, `/it/locali/druso`, scheda
-  Lullaby, Billy Cobham (17/12), BardoMagno (18/12), Indie Power (19/12).
+  giorno: `/it/citta/bergamo` (ora indicizzabile), `/it/artisti`,
+  `/it/locali/druso`, scheda Lullaby, Billy Cobham (17/12), BardoMagno (18/12),
+  Indie Power (19/12), `/it` (per la favicon).
 - **Sitemap**: ri-inviare `https://getopenstage.it/sitemap.xml` e ricontrollare
   dopo 3-4 giorni (il report diceva 46 inviate / 0 indicate, ora sono 45-62 a
   seconda delle serate passate).
 - Identificare in UI l'unica pagina "duplicata, Google ha scelto una canonical
-  diversa" e confermare che le 5 "noindex" siano le città sotto soglia.
+  diversa" e confermare che le "noindex" siano solo città senza serate future.
 - Ricontrollare tra 2-3 settimane che i 308 abbiano svuotato "Pagina con
   reindirizzamento" (11 URL legacy).
 

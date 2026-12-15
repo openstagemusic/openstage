@@ -371,7 +371,9 @@ città per città, senza aggiungere servizi esterni e senza toccare il modello d
 - **Nessun dato finto:** le città e i messaggi vengono dal database; il footer non mostra
   social o playlist senza URL reali.
 - **Soglia a tre serate:** evita pagine città sottili e duplicate, senza nascondere quelle
-  esistenti.
+  esistenti. *(Dal 15 dicembre 2026 la soglia è una serata futura: le città con zero serate
+  restano `noindex`, quelle con almeno una entrano in indice. Bergamo, con una sola data in
+  cartellone ma sette artisti e cinque locali in scheda, restava invisibile.)*
 - **Home corta:** la sezione Città non deve diventare un elenco infinito; l'indice completo
   vive su `/citta`.
 - **Risposta ai messaggi con `mailto:`:** sufficiente finché non esiste la casella ufficiale;
