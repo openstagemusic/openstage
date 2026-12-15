@@ -13,6 +13,8 @@ export const generateMetadata = () =>
   getPageMetadata((dict) => ({
     title: dict.onboarding.roleTitle,
     description: dict.onboarding.roleSubtitle,
+    // Passaggio intermedio del profilo: nessun valore per chi cerca.
+    robots: { index: false, follow: true },
   }));
 
 export default async function RoleOnboardingPage() {

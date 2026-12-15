@@ -65,6 +65,40 @@ la soglia a **una serata futura** sblocca una sola pagina, quella che deve
 intercettare «concerti bergamo»; le città senza serate future restano `noindex`
 come prima.
 
+## Il report esportato da Search Console (dati all'11 dicembre)
+
+`esempi/googlesearch/` (Chart, Critical issues, Non-critical issues, Metadata).
+
+| Data | Indicizzate | Non indicizzate |
+| --- | --- | --- |
+| 6 novembre | 44 | 68 |
+| 10 novembre | 51 | 57 |
+| 17 novembre | 63 | 60 |
+| 24 novembre | 66 | 54 |
+| 11 dicembre | 66 | 53 |
+
+L'indicizzazione si è fermata il 24 novembre: da lì in poi zero pagine nuove,
+mentre le impressioni giornaliere salgono (20-25 a inizio novembre, 30-98 a
+dicembre, massimo 98 il 1° dicembre).
+
+Problemi critici al 11/12:
+
+| Voce | Pagine | Lettura |
+| --- | --- | --- |
+| Scoperta, non ancora scansionata | 31 | Il backlog vero: Google conosce gli URL e non è passato. È quello che cache e TTFB devono smaltire. |
+| Pagina con reindirizzamento | 11 | Indirizzi legacy senza `/it`, ora 308: drena da sé. |
+| Esclusa da `noindex` | 5 | Città senza serate future. |
+| Bloccata da robots.txt | 3 | Pagine private (`/register` e simili). |
+
+## Le pagine di accesso erano scansionabili
+
+Controllo diretto in produzione: `/it/account` aveva `noindex`, ma `/it/login`,
+`/it/register` e `/it/onboarding/*` no, e `/it/login` risultava **già in
+indice**. Il `robots.txt` blocca `/login` e `/register` senza prefisso di lingua,
+quindi le versioni `/it/...` restavano libere. Aggiunto `noindex, follow` a
+login, registrazione e ai tre passaggi di onboarding; il helper
+`lib/i18n/metadata.ts` ora accetta il campo `robots`.
+
 ## Da fare a mano
 
 - **Search Console → Ispezione URL → Richiedi indicizzazione** per 8-10 URL al

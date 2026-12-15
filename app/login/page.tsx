@@ -10,6 +10,8 @@ export const generateMetadata = () =>
   getPageMetadata((dict) => ({
     title: dict.auth.loginTitle,
     description: dict.auth.loginSubtitle,
+    // Pagina di accesso: utile a chi la apre, inutile nei risultati di ricerca.
+    robots: { index: false, follow: true },
   }));
 
 export default async function LoginPage({

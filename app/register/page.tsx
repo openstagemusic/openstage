@@ -10,6 +10,8 @@ export const generateMetadata = () =>
   getPageMetadata((dict) => ({
     title: dict.auth.registerTitle,
     description: dict.auth.registerSubtitle,
+    // Chi cerca non deve trovare il modulo di registrazione.
+    robots: { index: false, follow: true },
   }));
 
 export default async function RegisterPage({

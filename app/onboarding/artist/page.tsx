@@ -16,6 +16,8 @@ export const generateMetadata = () =>
   getPageMetadata((dict) => ({
     title: dict.onboarding.artistTitle,
     description: dict.onboarding.artistSubtitle,
+    // Passaggio intermedio del profilo: nessun valore per chi cerca.
+    robots: { index: false, follow: true },
   }));
 
 type ArtistOnboardingProps = {
