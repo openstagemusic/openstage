@@ -127,22 +127,29 @@ type VenueRow = {
  * solo gli identificativi. La mettiamo in cache: è la stessa per tutti e
  * cambia solo quando l'admin verifica un profilo.
  */
-export const verifiedProfileIds = unstable_cache(
-  async (): Promise<Set<string>> => {
+// `unstable_cache` conserva i risultati in JSON: un `Set` tornerebbe `{}` e
+// `verified.has` esploderebbe. In cache va la lista di stringhe, il `Set` si
+// ricostruisce a ogni lettura.
+const verifiedProfileIdList = unstable_cache(
+  async (): Promise<string[]> => {
     const supabase = createPublicClient();
 
     const { data, error } = await supabase.rpc("verified_profile_ids");
 
     if (error) {
       console.error("[directory] verifiedProfileIds:", error.message);
-      return new Set();
+      return [];
     }
 
-    return new Set((data ?? []) as string[]);
+    return (data ?? []) as string[];
   },
   ["directory:verified-profiles"],
   { revalidate: 300, tags: ["directory"] }
 );
+
+export async function verifiedProfileIds(): Promise<Set<string>> {
+  return new Set(await verifiedProfileIdList());
+}
 
 function toArtist(row: ArtistRow, verified: Set<string>): PublicArtist {
   return {
